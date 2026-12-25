@@ -1,118 +1,77 @@
-use std::collections::LinkedList;
-use piston_window::{Context, G2d};
-use piston_window::types::Color;
+use std::collections::VecDeque;
 
-use crate::draw::draw_block;
+pub type Pos = (i32, i32);
 
-const SNAKE_COLOR: Color = [0.00, 0.8, 0.0, 1.0];
-
-#[derive(Copy, Clone, PartialEq)]
+#[derive(Copy, Clone, PartialEq, Debug)]
 pub enum Direction {
     Up,
     Down,
     Left,
-    Right
+    Right,
 }
 
 impl Direction {
-    pub fn opposite(&self) -> Direction {
-        match *self {
+    pub fn opposite(self) -> Direction {
+        match self {
             Direction::Up => Direction::Down,
             Direction::Down => Direction::Up,
             Direction::Left => Direction::Right,
-            Direction::Right => Direction::Left
+            Direction::Right => Direction::Left,
+        }
+    }
+
+    pub fn delta(self) -> Pos {
+        match self {
+            Direction::Up => (0, -1),
+            Direction::Down => (0, 1),
+            Direction::Left => (-1, 0),
+            Direction::Right => (1, 0),
         }
     }
 }
 
-#[derive(Debug, Clone)]
-struct Block {
-    x: i32,
-    y: i32
-}
-
+#[derive(Clone)]
 pub struct Snake {
-    direction: Direction,
-    body: LinkedList<Block>,
-    tail: Option<Block>
+    pub direction: Direction,
+    /// Head first.
+    pub body: VecDeque<Pos>,
+    /// Where the last segment was one step ago, so drawing can glide.
+    pub old_tail: Pos,
 }
 
 impl Snake {
     pub fn new(x: i32, y: i32) -> Snake {
-        let mut body: LinkedList<Block> = LinkedList::new();
-        body.push_back(Block{x: x +2, y,});
-        body.push_back(Block{x: x +1, y,});
-        body.push_back(Block{x, y,});
-
-        Snake{
+        Snake {
             direction: Direction::Right,
-            body,
-            tail: None
-        }
-    }
-    pub fn draw(&self, con: &Context, g: &mut G2d) {
-        for block in &self.body {
-            draw_block(SNAKE_COLOR, block.x, block.y, con, g);
+            body: VecDeque::from([(x + 2, y), (x + 1, y), (x, y)]),
+            old_tail: (x, y),
         }
     }
 
-    pub  fn head_positiion(&self) -> (i32, i32) {
-        let head_block = self.body.front().unwrap();
-        (head_block.x, head_block.y)
-    }
-    pub fn move_forward(&mut self, dir: Option<Direction>) {
-        match dir {
-            Some(d) => self.direction = d,
-            None => ()
-        }
-        let (last_x, last_y): (i32, i32) = self.head_positiion();
-        
-        let new_block = match self.direction {
-            Direction::Up => Block {x: last_x, y: last_y -1},
-            Direction::Down => Block {x: last_x, y: last_y +1},
-            Direction::Left => Block {x: last_x - 1, y: last_y},
-            Direction::Right => Block {x: last_x + 1, y: last_y}
-        };
-        self.body.push_front(new_block);
-        let remove_block = self.body.pop_back().unwrap();
-        self.tail = Some(remove_block);
+    pub fn head(&self) -> Pos {
+        self.body[0]
     }
 
-    pub fn head_direction(&self) -> Direction {
-        self.direction
+    pub fn next_head(&self) -> Pos {
+        let (x, y) = self.head();
+        let (dx, dy) = self.direction.delta();
+        (x + dx, y + dy)
     }
-    pub fn next_head(&self, dir: Option<Direction>) -> (i32, i32) {
-        let (head_x, head_y): (i32, i32) = self.head_positiion();
-        let mut moving_dir = self.direction;
-        match dir {
-            Some(d) => moving_dir = d,
-            None => {}
-        }
 
-        match moving_dir {
-            Direction::Up => (head_x, head_y -1),
-            Direction::Down => (head_x, head_y +1),
-            Direction::Left => (head_x -1, head_y),
-            Direction::Right => (head_x +1, head_y)
+    pub fn move_forward(&mut self, grow: bool) {
+        self.body.push_front(self.next_head());
+        self.old_tail = self.body[self.body.len() - 1];
+        if !grow {
+            self.body.pop_back();
         }
     }
 
-    pub fn restore_tail(&mut self) {
-        let blk = self.tail.clone().unwrap();
-        self.body.push_back(blk);
+    pub fn contains(&self, pos: Pos) -> bool {
+        self.body.contains(&pos)
     }
 
-    pub fn overlap_tail(&self, x: i32, y: i32) -> bool {
-        let mut c = 0;
-        for block in &self.body {
-            if x == block.x && y == block.y {
-                return true;
-            }
-            c += 1;
-            if c == self.body.len() - 1 {
-                break;
-            }
-        }
-        return false;
+    /// The tail tip does not count: it moves away in the same step.
+    pub fn would_bite(&self, pos: Pos) -> bool {
+        self.body.iter().take(self.body.len() - 1).any(|&b| b == pos)
     }
 }
