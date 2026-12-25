@@ -988,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "nomsi"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "piston_window",
  "rand",

@@ -15,7 +15,8 @@ jobs:
     strategy:
       matrix:
         # The oldest supported Ubuntu, so the build also runs on older Linux systems.
-        os: [windows-latest, ubuntu-22.04, macos-latest]
+        # The Intel Mac builds for both chips; the Apple chip runners can be out of capacity.
+        os: [windows-latest, ubuntu-22.04, macos-26-intel]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

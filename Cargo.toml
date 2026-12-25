@@ -1,6 +1,6 @@
 [package]
 name = "nomsi"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2021"
 description = "Nomsi, the hungry snake: eat, crash, rewind"
 repository = "https://github.com/101t/snake"
