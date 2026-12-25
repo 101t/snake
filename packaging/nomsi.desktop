@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nomsi
+Comment=The hungry snake: eat, oops, rewind
+Exec=nomsi
+Icon=nomsi
+Terminal=false
+Categories=Game;ArcadeGame;
+Keywords=snake;arcade;kids;

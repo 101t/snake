@@ -1,0 +1,82 @@
+# Pushing a tag like v1.0.0 tests, builds and publishes a release.
+# "Run workflow" on the Actions page does the same without publishing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        # The oldest supported Ubuntu, so the build also runs on older Linux systems.
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version and check it matches the tag
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1 | tr -d '\r')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir dist
+
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev pkg-config
+          cargo install cargo-deb --version 3.8.0 --locked
+
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging\nomsi.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo deb --no-build --output "dist/nomsi-$VERSION-linux-amd64.deb"
+          folder="nomsi-$VERSION-linux-x86_64"
+          mkdir "$folder"
+          cp target/release/nomsi README.md assets/icon.png assets/sounds/CREDITS.md "$folder"
+          tar -czf "dist/$folder.tar.gz" "$folder"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nomsi-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "Nomsi $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

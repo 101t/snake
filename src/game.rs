@@ -19,6 +19,11 @@ const REWIND_ANIMATION_SECS: f64 = 0.8;
 /// Echoes this close to the revived head are removed, so a rescue is never an instant death.
 const SAFE_DISTANCE: i32 = 2;
 
+/// Nomsi dozes off after this long without food.
+pub const SLEEPY_SECS: f64 = 10.0;
+/// Speed of a swallowed ball travelling down the body, in cells per second.
+const SWALLOW_SPEED: f64 = 12.0;
+
 const FOOD_BURST: Color = [1.0, 0.35, 0.55, 1.0];
 const CRASH_BURST: Color = [0.4, 1.0, 0.9, 1.0];
 
@@ -31,6 +36,38 @@ pub enum Phase {
     /// Rewind finished: time stands still until the player picks a way out.
     Resuming,
     GameOver,
+}
+
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub enum Sound {
+    /// Carries the score multiplier, which raises the pitch.
+    Nom(u32),
+    Gulp,
+    Happy,
+    Burp,
+    Oops,
+    Snore,
+    Bump,
+    Rewind,
+    Ready,
+    Cheer,
+    GameOver,
+    Click,
+}
+
+/// Food whose cell the snake has entered but whose mouth has not reached it yet.
+pub struct Bite {
+    pub pos: Pos,
+    word: &'static str,
+    extra: Option<Sound>,
+}
+
+/// A comic-book word floating up from the snake.
+pub struct Popup {
+    pub word: &'static str,
+    pub x: f64,
+    pub y: f64,
+    pub life: f64,
 }
 
 pub struct Echo {
@@ -61,6 +98,16 @@ pub struct Game {
     pub charge: u32,
     pub shake: f64,
     pub clock: f64,
+    pub bite: Option<Bite>,
+    /// 1 right after a bite, fading to 0.
+    pub chomp: f64,
+    /// Swallowed balls, as distance from the head in cells.
+    pub lumps: Vec<f64>,
+    pub since_meal: f64,
+    pub popups: Vec<Popup>,
+    /// Sounds to play, emptied by the main loop.
+    pub sounds: Vec<Sound>,
+    old_best: u32,
     step_timer: f64,
     turns: VecDeque<Direction>,
     history: VecDeque<Snake>,
@@ -81,6 +128,13 @@ impl Game {
             charge: 0,
             shake: 0.0,
             clock: 0.0,
+            bite: None,
+            chomp: 0.0,
+            lumps: Vec::new(),
+            since_meal: 0.0,
+            popups: Vec::new(),
+            sounds: Vec::new(),
+            old_best: best,
             step_timer: SLOWEST_STEP,
             turns: VecDeque::new(),
             history: VecDeque::new(),
@@ -126,6 +180,12 @@ impl Game {
         }
     }
 
+    pub fn pause(&mut self) {
+        if self.phase == Phase::Playing {
+            self.phase = Phase::Paused;
+        }
+    }
+
     pub fn update(&mut self, dt: f64) {
         if self.phase == Phase::Paused {
             return;
@@ -138,6 +198,21 @@ impl Game {
             p.life -= dt * 1.6;
         }
         self.particles.retain(|p| p.life > 0.0);
+        for p in &mut self.popups {
+            p.y -= dt * 1.5;
+            p.life -= dt;
+        }
+        self.popups.retain(|p| p.life > 0.0);
+        self.chomp = (self.chomp - dt * 4.0).max(0.0);
+        for lump in &mut self.lumps {
+            let before = *lump;
+            *lump += dt * SWALLOW_SPEED;
+            if before < 2.0 && *lump >= 2.0 {
+                self.sounds.push(Sound::Gulp);
+            }
+        }
+        let length = self.snake.body.len() as f64;
+        self.lumps.retain(|&lump| lump < length - 1.0);
 
         match self.phase {
             Phase::Playing => {
@@ -149,7 +224,15 @@ impl Game {
                 if self.combo_left == 0.0 {
                     self.multiplier = 1;
                 }
+                let was_awake = self.since_meal < SLEEPY_SECS;
+                self.since_meal += dt;
+                if was_awake && self.is_sleepy() {
+                    self.say("ZZZ", Sound::Snore);
+                }
                 self.step_timer += dt;
+                if self.glide() >= 0.5 {
+                    self.finish_bite();
+                }
                 if self.step_timer >= self.step_secs() {
                     self.step();
                 }
@@ -163,6 +246,16 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    pub fn is_sleepy(&self) -> bool {
+        self.since_meal >= SLEEPY_SECS
+    }
+
+    fn say(&mut self, word: &'static str, sound: Sound) {
+        let (x, y) = self.snake.head();
+        self.popups.push(Popup { word, x: x as f64 + 0.5, y: y as f64 - 0.7, life: 0.9 });
+        self.sounds.push(sound);
     }
 
     /// How far the snake has glided into its current cell, 0 to 1.
@@ -220,17 +313,47 @@ impl Game {
 
     fn eat(&mut self, pos: Pos) {
         self.food = None;
+        let old_multiplier = self.multiplier;
         if self.combo_left > 0.0 {
             self.multiplier = (self.multiplier + 1).min(MAX_MULTIPLIER);
         }
         self.combo_left = COMBO_SECS;
+        self.since_meal = 0.0;
+        let score_before = self.score;
         self.score += 10 * self.multiplier;
         self.best = self.best.max(self.score);
-        self.charge = (self.charge + 1).min(CHARGE_MAX);
-        self.burst(pos, FOOD_BURST, 18);
+        self.charge += 1;
+
+        let first_record = self.old_best > 0 && score_before <= self.old_best && self.score > self.old_best;
+        let combo_rose = self.multiplier > old_multiplier;
+        let (word, extra) = if first_record {
+            ("NEW BEST!", Some(Sound::Cheer))
+        } else if combo_rose && self.multiplier == MAX_MULTIPLIER {
+            ("BURP!", Some(Sound::Burp))
+        } else if self.charge == CHARGE_MAX {
+            ("REWIND READY!", Some(Sound::Ready))
+        } else if combo_rose && self.multiplier % 2 == 1 {
+            ("YUMMY!", Some(Sound::Happy))
+        } else {
+            (["NOM!", "YUM!", "CHOMP!"][self.snake.body.len() % 3], None)
+        };
+        self.charge = self.charge.min(CHARGE_MAX);
+        self.bite = Some(Bite { pos, word, extra });
         if self.is_board_full() {
+            self.finish_bite();
+            self.sounds.push(Sound::Cheer);
             self.phase = Phase::GameOver;
         }
+    }
+
+    /// The mouth has reached the food: now it can be seen and heard.
+    fn finish_bite(&mut self) {
+        let Some(bite) = self.bite.take() else { return };
+        self.burst(bite.pos, FOOD_BURST, 18);
+        self.chomp = 1.0;
+        self.lumps.push(0.5);
+        self.say(bite.word, Sound::Nom(self.multiplier));
+        self.sounds.extend(bite.extra);
     }
 
     pub fn is_board_full(&self) -> bool {
@@ -241,15 +364,20 @@ impl Game {
         self.shake = 1.0;
         self.turns.clear();
         self.burst(self.snake.head(), CRASH_BURST, 40);
+        self.sounds.push(Sound::Bump);
+        self.say("OOPS!", Sound::Oops);
         let steps = ((REWIND_SECS / self.step_secs()).round() as usize).min(self.history.len());
         if self.charge == CHARGE_MAX && steps > 0 {
             self.charge = 0;
+            self.lumps.clear();
+            self.sounds.push(Sound::Rewind);
             self.step_timer = 0.0;
             self.phase = Phase::Rewinding {
                 steps_left: steps,
                 step_secs: REWIND_ANIMATION_SECS / steps as f64,
             };
         } else {
+            self.sounds.push(Sound::GameOver);
             self.phase = Phase::GameOver;
         }
     }
@@ -274,6 +402,7 @@ impl Game {
             self.place_food();
         }
         self.step_timer = SLOWEST_STEP;
+        self.since_meal = 0.0;
         self.phase = Phase::Resuming;
     }
 
@@ -439,5 +568,51 @@ mod tests {
         game.step();
         assert!(game.is_board_full());
         assert_eq!((game.phase, game.food), (Phase::GameOver, None));
+    }
+
+    #[test]
+    fn a_bite_is_heard_when_the_mouth_arrives() {
+        let mut game = playing();
+        game.food = Some(game.snake.next_head());
+        game.step();
+        game.food = Some((0, 0));
+        assert!(game.bite.is_some() && game.sounds.is_empty());
+        game.update(0.1);
+        assert!(game.bite.is_none());
+        assert_eq!(game.sounds, [Sound::Nom(1)]);
+        assert_eq!(game.lumps.len(), 1);
+    }
+
+    #[test]
+    fn beating_the_best_cheers_once() {
+        let mut game = playing();
+        game.old_best = 10;
+        game.best = 10;
+        for _ in 0..4 {
+            game.food = Some(game.snake.next_head());
+            game.step();
+            game.finish_bite();
+        }
+        assert_eq!(game.sounds.iter().filter(|&&s| s == Sound::Cheer).count(), 1);
+    }
+
+    #[test]
+    fn nomsi_dozes_off_once_when_unfed() {
+        let mut game = playing();
+        game.since_meal = SLEEPY_SECS - 0.005;
+        game.update(0.01);
+        game.update(0.01);
+        assert!(game.is_sleepy());
+        assert_eq!(game.sounds, [Sound::Snore]);
+    }
+
+    #[test]
+    fn crash_sounds_differ_with_and_without_a_rewind() {
+        for (charge, last) in [(0, Sound::GameOver), (CHARGE_MAX, Sound::Rewind)] {
+            let mut game = playing();
+            game.charge = charge;
+            crash_into_right_wall(&mut game);
+            assert_eq!(game.sounds, [Sound::Bump, Sound::Oops, last]);
+        }
     }
 }

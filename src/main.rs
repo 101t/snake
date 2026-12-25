@@ -1,60 +1,75 @@
+// Players should not see a console window behind the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod audio;
 mod draw;
 mod game;
+mod settings;
 mod snake;
 
-use std::fs;
-use std::path::PathBuf;
-
 use piston_window::*;
+use winit::window::Icon;
 
+use crate::audio::Audio;
 use crate::draw::Art;
-use crate::game::Game;
-
-fn best_score_file() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(".echo_snake_best"))
-}
-
-fn load_best() -> u32 {
-    best_score_file()
-        .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(0)
-}
-
-fn save_best(best: u32) {
-    if let Some(path) = best_score_file() {
-        if let Err(err) = fs::write(&path, best.to_string()) {
-            eprintln!("Could not save the best score to {}: {err}", path.display());
-        }
-    }
-}
+use crate::game::{Game, Sound};
+use crate::settings::Settings;
 
 fn main() {
-    let mut window: PistonWindow = WindowSettings::new("Echo Snake", [draw::WIDTH, draw::HEIGHT])
-        .exit_on_esc(true)
+    let mut window: PistonWindow = WindowSettings::new("Nomsi", [draw::WIDTH, draw::HEIGHT])
         .samples(4)
         .build()
         .unwrap();
+    let icon = Icon::from_rgba(include_bytes!("../assets/icon-64.rgba").to_vec(), 64, 64);
+    window.window.window.set_window_icon(icon.ok());
     // Let a slow frame catch up (12 updates is 0.1 s) instead of slowing the game down.
     window.set_ups_reset(12);
+
     let art = Art::new(&mut window);
-    let mut game = Game::new(load_best());
-    let mut saved_best = game.best;
+    let audio = Audio::new();
+    let mut settings = Settings::load();
+    let mut saved = settings.clone();
+    let mut game = Game::new(settings.best);
+    // The selected row while the settings screen is open.
+    let mut menu: Option<usize> = None;
 
     while let Some(event) = window.next() {
         if let Some(Button::Keyboard(key)) = event.press_args() {
-            game.key_pressed(key);
+            match (menu, key) {
+                (_, Key::M) => settings.muted = !settings.muted,
+                (Some(row), _) => {
+                    menu = settings.menu_key(row, key);
+                    // The voice row answers in Nomsi's voice, so its volume can be judged.
+                    let voice_changed = row == 0 && menu == Some(0);
+                    audio.play(if voice_changed { Sound::Happy } else { Sound::Click }, &settings);
+                }
+                (None, Key::Escape) => window.set_should_close(true),
+                (None, Key::O) => {
+                    game.pause();
+                    menu = Some(0);
+                    audio.play(Sound::Click, &settings);
+                }
+                (None, _) => game.key_pressed(key),
+            }
         }
         window.draw_2d(&event, |c, g, _| {
             clear(draw::BACKGROUND, g);
-            draw::draw_game(&game, &art, &c, g);
+            draw::draw_game(&game, &settings, menu, &art, &c, g);
         });
-        event.update(|arg| game.update(arg.dt));
+        event.update(|arg| {
+            if menu.is_none() {
+                game.update(arg.dt);
+            }
+        });
+        for sound in game.sounds.drain(..) {
+            audio.play(sound, &settings);
+        }
 
-        // Saved as soon as it is beaten, so quitting mid-run keeps it.
-        if game.best != saved_best {
-            save_best(game.best);
-            saved_best = game.best;
+        // Saved as soon as something changes, so quitting mid-run loses nothing.
+        settings.best = game.best;
+        if settings != saved {
+            settings.save();
+            saved = settings.clone();
         }
     }
 }

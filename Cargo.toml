@@ -1,10 +1,30 @@
 [package]
-name = "snake"
-version = "0.1.0"
+name = "nomsi"
+version = "1.0.0"
 edition = "2021"
-
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+description = "Nomsi, the hungry snake: eat, crash, rewind"
+repository = "https://github.com/101t/snake"
 
 [dependencies]
 piston_window = "0.131.0"
 rand = "0.8.5"
+rodio = { version = "0.23", default-features = false, features = ["playback", "vorbis"] }
+# Same version piston_window uses; needed only to set the window icon.
+winit = "0.28"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[package.metadata.deb]
+maintainer = "101t <101t@users.noreply.github.com>"
+extended-description = "A neon arcade snake with an appetite. Eat, crash, then rewind time, but watch out for the echo you leave behind."
+section = "games"
+# The graphics libraries are opened while running, so $auto cannot see them.
+depends = "$auto, libgl1, libegl1, libx11-6, libxcursor1, libxi6, libxrandr2"
+assets = [
+    ["target/release/nomsi", "usr/games/", "755"],
+    ["packaging/nomsi.desktop", "usr/share/applications/", "644"],
+    ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/nomsi.png", "644"],
+    ["assets/logo.svg", "usr/share/icons/hicolor/scalable/apps/nomsi.svg", "644"],
+    ["assets/sounds/CREDITS.md", "usr/share/doc/nomsi/", "644"],
+]
