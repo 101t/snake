@@ -9,6 +9,7 @@ Nomsi is always hungry, and the balls know it. Chase them, gulp them down, and w
 Download from the [latest release](https://github.com/101t/snake/releases/latest):
 
 - **Windows:** run `nomsi-…-windows-setup.exe`. Windows may warn about an unknown publisher, because the installer is not signed: choose *More info*, then *Run anyway*.
+- **Mac (macOS 11+, Apple or Intel chip):** open `nomsi-…-macos-universal.dmg` and drag Nomsi to Applications. The app is not notarized by Apple, so the first time macOS blocks it: open *System Settings → Privacy & Security* and choose *Open Anyway*.
 - **Ubuntu 22.04+, Debian 12+, Mint:** `sudo apt install ./nomsi-…-linux-amd64.deb`
 - **Other Linux:** unpack `nomsi-…-linux-x86_64.tar.gz` and run `./nomsi` (needs ALSA and OpenGL).
 

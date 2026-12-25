@@ -15,7 +15,7 @@ jobs:
     strategy:
       matrix:
         # The oldest supported Ubuntu, so the build also runs on older Linux systems.
-        os: [windows-latest, ubuntu-22.04]
+        os: [windows-latest, ubuntu-22.04, macos-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -42,6 +42,7 @@ jobs:
 
       - run: cargo test --locked
       - run: cargo build --release --locked
+        if: runner.os != 'macOS'
 
       - name: Package for Windows
         if: runner.os == 'Windows'
@@ -58,6 +59,25 @@ jobs:
           mkdir "$folder"
           cp target/release/nomsi README.md LICENSE assets/icon.png assets/sounds/CREDITS.md "$folder"
           tar -czf "dist/$folder.tar.gz" "$folder"
+
+      # One app for both Apple and Intel chips. Signed ad hoc: there is no paid Apple certificate.
+      - name: Build and package for macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          app=dmg/Nomsi.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          lipo -create -output "$app/MacOS/nomsi" target/{aarch64,x86_64}-apple-darwin/release/nomsi
+          sed "s/@VERSION@/$VERSION/" packaging/Info.plist > "$app/Info.plist"
+          sips -s format icns assets/icon.png --out "$app/Resources/nomsi.icns"
+          cp LICENSE assets/sounds/CREDITS.md "$app/Resources"
+          codesign --force --sign - dmg/Nomsi.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname Nomsi -srcfolder dmg -format UDZO "dist/nomsi-$VERSION-macos-universal.dmg"
 
       - uses: actions/upload-artifact@v7
         with:
