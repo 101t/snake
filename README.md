@@ -34,11 +34,28 @@ cargo run --release
 ```
 On Linux, first install `libasound2-dev` and `pkg-config`.
 
+If you have `make`:
+
+| Command | What it does |
+|---|---|
+| `make run` | Play the game |
+| `make test` | Run the tests |
+| `make lint` | Run clippy, failing on warnings |
+| `make build` | Build the optimized game |
+| `make release` | Tag and publish a release (see below) |
+
 ## Release
-1. Set the new `version` in `Cargo.toml`, run `cargo build`, and commit both `Cargo.toml` and `Cargo.lock`.
-2. `git tag v1.0.0 && git push origin v1.0.0` (the tag must match the version).
+Pushing a version tag starts the release workflow by itself.
+
+1. Set the new `version` in `Cargo.toml`, run `cargo build`, and commit your changes, including `Cargo.toml` and `Cargo.lock`.
+2. Push your commits, then run `make release` (on Windows, from Git Bash). It runs the tests, then creates and pushes the tag `v<version>`.
+
+Without `make`: `git tag v1.1.0 && git push origin v1.1.0`, using your version. The tag must match `Cargo.toml`.
 
 GitHub then tests, builds and publishes the installers. To try the build without publishing, use *Actions → Release → Run workflow*.
 
 ## Credits
 All sounds are public domain (CC0): see [the list of authors](assets/sounds/CREDITS.md).
+
+## License
+Nomsi is open source under the [MIT License](LICENSE). The sounds are CC0.

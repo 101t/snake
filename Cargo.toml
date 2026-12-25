@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2021"
 description = "Nomsi, the hungry snake: eat, crash, rewind"
 repository = "https://github.com/101t/snake"
+license = "MIT"
 
 [dependencies]
 piston_window = "0.131.0"
@@ -19,6 +20,7 @@ winresource = "0.1"
 maintainer = "101t <101t@users.noreply.github.com>"
 extended-description = "A neon arcade snake with an appetite. Eat, crash, then rewind time, but watch out for the echo you leave behind."
 section = "games"
+license-file = ["LICENSE", "0"]
 # The graphics libraries are opened while running, so $auto cannot see them.
 depends = "$auto, libgl1, libegl1, libx11-6, libxcursor1, libxi6, libxrandr2"
 assets = [

@@ -26,6 +26,7 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"
 
 [Files]
 Source: "..\target\release\nomsi.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Nomsi"; Filename: "{app}\nomsi.exe"

@@ -56,7 +56,7 @@ jobs:
           cargo deb --no-build --output "dist/nomsi-$VERSION-linux-amd64.deb"
           folder="nomsi-$VERSION-linux-x86_64"
           mkdir "$folder"
-          cp target/release/nomsi README.md assets/icon.png assets/sounds/CREDITS.md "$folder"
+          cp target/release/nomsi README.md LICENSE assets/icon.png assets/sounds/CREDITS.md "$folder"
           tar -czf "dist/$folder.tar.gz" "$folder"
 
       - uses: actions/upload-artifact@v7
